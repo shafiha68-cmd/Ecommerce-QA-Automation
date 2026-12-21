@@ -1,0 +1,10 @@
+﻿node_modules/
+.env
+playwright-report/
+test-results/
+playwright/.cache/
+allure-results/
+allure-report/
+reports/
+*.log
+.DS_Store
