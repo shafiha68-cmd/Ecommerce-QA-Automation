@@ -1,0 +1,19 @@
+﻿{
+    "primaryProduct": {
+        "name": "iPhone",
+        "searchTerm": "iphone",
+        "productId": "55",
+        "quantity": 1,
+        "updatedQuantity": 2
+    },
+    "secondaryProduct": {
+        "name": "iPhone",
+        "productId": "78"
+    },
+    "sorting": {
+        "ascending": "Name (A - Z)",
+        "descending": "Name (Z - A)",
+        "priceLowToHigh": "Price (Low > High)",
+        "priceHighToLow": "Price (High > Low)"
+    }
+}
