@@ -8,3 +8,19 @@ allure-report/
 reports/
 *.log
 .DS_Store
+
+# Backup files
+*.bak
+Backup_*/
+
+# Debugging files
+CartDebug.txt
+RegressionFailures.txt
+RemainingFailures.txt
+
+# Local execution evidence
+FinalExecutionEvidence*/
+
+# Temporary files
+*.tmp
+

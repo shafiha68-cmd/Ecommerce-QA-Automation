@@ -1,4 +1,4 @@
-﻿import { Page, expect } from '@playwright/test';
+import { Page, expect } from '@playwright/test';
 
 export class CartPage {
 
@@ -63,73 +63,56 @@ export class CartPage {
         console.log(`Quantity update requested: ${quantity}`);
     }
 
-    // Convert displayed currency into cents
-    private toCents(value: string): number {
-
-        const cleaned = value.replace(/[^0-9.]/g, '');
-
-        if (!cleaned || !Number.isFinite(Number(cleaned))) {
-
-            throw new Error(`Invalid price: ${value}`);
+    // This test uses USD prices. Reject missing, signed or ambiguous amounts.
+    private toCents(text: string): number {
+        const price = text.trim();
+        if (!/^\$(?:\d+|\d{1,3}(?:,\d{3})+)\.\d{2}$/.test(price)) {
+            throw new Error('Unexpected USD amount: ' + text);
         }
-
-        return Math.round(Number(cleaned) * 100);
+        return Number(price.replace(/[$,.]/g, ''));
     }
 
-    // Verify product quantity and line total
-    async verifyLineTotal(productName: string, quantity: number) {
+    private summaryCell(label: RegExp) {
+        return this.page.getByRole('row')
+            .filter({ has: this.page.getByRole('cell', { name: label }) })
+            .getByRole('cell').last();
+    }
 
-        const row = this.productRow(productName);
-        const cells = row.locator('td');
+    async subtotalText() {
+        return (await this.summaryCell(/^Sub-Total$/i).innerText()).trim();
+    }
 
-        await expect(row).toBeVisible();
-
-        await this.verifyQuantity(productName, quantity);
-
-        const softExpect = expect.configure({ soft: true });
-
-        await softExpect.poll(async () => {
-
-            const actualQuantity = Number(
-                await row.locator(
-                    'input[name="quantity"]'
-                ).inputValue()
-            );
-
-            const unitPrice = this.toCents(
-                await cells.nth(3).innerText()
-            );
-
-            const actualTotal = this.toCents(
-                await cells.nth(4).innerText()
-            );
-
-            const expectedTotal = unitPrice * quantity;
-
-            console.log({
-                product: productName,
-                actualQuantity,
-                expectedQuantity: quantity,
-                unitPrice: unitPrice / 100,
-                expectedTotal: expectedTotal / 100,
-                actualTotal: actualTotal / 100,
-                difference: (actualTotal - expectedTotal) / 100
-            });
-
-            return {
-                quantity: actualQuantity,
-                difference: actualTotal - expectedTotal
-            };
-
-        }, {
+    async waitForSubtotalChange(before: string) {
+        // Typing "2" changes the input immediately, before the server saves it.
+        await expect.poll(() => this.subtotalText(), {
             timeout: 15000,
-            message: 'Verify cart quantity and line total'
-        }).toEqual({
-            quantity: quantity,
-            difference: 0
-        });
+            message: 'Wait for the cart subtotal to refresh after Update'
+        }).not.toBe(before);
+    }
 
-        console.log('Cart line total check completed - see report');
+    async readPrices(productName: string) {
+        const cells = this.productRow(productName).locator('td');
+        const amounts = await Promise.all([
+            cells.nth(3).innerText(),
+            cells.nth(4).innerText(),
+            this.subtotalText(),
+            this.summaryCell(/^Eco Tax/i).innerText(),
+            this.summaryCell(/^VAT/i).innerText(),
+            this.summaryCell(/^Total$/i).innerText()
+        ]);
+        const [unit, line, subtotal, eco, vat, total] =
+            amounts.map(value => this.toCents(value));
+        return { unit, line, subtotal, eco, vat, total };
+    }
+
+    // Preserve the original public method for other specs.
+    async verifyLineTotal(productName: string, quantity: number) {
+        await this.verifyQuantity(productName, quantity);
+        const cells = this.productRow(productName).locator('td');
+        await expect.configure({ soft: true }).poll(async () => {
+            const unit = this.toCents(await cells.nth(3).innerText());
+            return this.toCents(await cells.nth(4).innerText()) - unit * quantity;
+        }, { timeout: 15000, message: 'Line total difference in cents' }).toBe(0);
     }
 
     // Remove product from shopping cart

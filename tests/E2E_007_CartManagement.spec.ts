@@ -1,4 +1,4 @@
-﻿import { test, expect } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { CartPage } from '../pages/CartPage';
 
 test(
@@ -94,40 +94,64 @@ test(
             await evidence('04-Add-To-Cart-Success');
         });
 
-        await test.step('Verify shopping cart details', async () => {
+        // One product, USD, no coupons or quantity discounts in this scenario.
+        let originalUnit: number | undefined;
+        async function checkCart(quantity: number, stage: string) {
+            await test.step(stage + ' | product and quantity', async () => {
+                await cartPage.verifyProduct(productName);
+                await cartPage.verifyQuantity(productName, quantity);
+                await evidence(stage);
+            });
 
-            await cartPage.open();
+            const prices = await cartPage.readPrices(productName);
+            const { unit, line, subtotal, eco, vat, total } = prices;
+            if (originalUnit === undefined) originalUnit = unit;
+            const expected = originalUnit * quantity;
+            const lineExpected = unit * quantity;
+            const details = {
+                browser: testInfo.project.name, stage, productName, quantity,
+                currency: 'USD', amountsInCents: prices,
+                expectedLineCents: lineExpected,
+                lineDifferenceCents: line - lineExpected,
+                expectedGrandCents: expected,
+                summarySumCents: subtotal + eco + vat
+            };
+            await testInfo.attach(stage + '-prices.json', {
+                body: JSON.stringify(details, null, 2),
+                contentType: 'application/json'
+            });
 
-            await cartPage.verifyProduct(productName);
+            // Keep the failure visible while allowing reload and cleanup to run.
+            await test.step(stage + ' | product row total', async () => {
+                const money = (cents: number) => '$' + (cents / 100).toFixed(2);
+                const message = stage + ': ' + quantity + ' x ' + money(unit)
+                    + ' = ' + money(lineExpected) + ', row shows ' + money(line);
+                console.log(message);
+                if (line !== lineExpected) {
+                    testInfo.annotations.push({ type: 'Cart discrepancy', description: message });
+                }
+                expect.soft(line, message).toBe(lineExpected);
+            });
 
-            await cartPage.verifyQuantity(productName, 1);
+            await test.step(stage + ' | grand total and taxes', async () => {
+                expect.soft(unit, stage + ' unit price must stay unchanged').toBe(originalUnit);
+                expect.soft(total, stage + ' subtotal plus Eco Tax and VAT').toBe(subtotal + eco + vat);
+                expect.soft(total, stage + ' original unit price times quantity').toBe(expected);
+            });
+        }
 
-            await cartPage.verifyLineTotal(productName, 1);
-
-            await evidence('05-Cart-Quantity-One');
-        });
+        await cartPage.open();
+        await checkCart(1, '05-Cart-Quantity-One');
 
         await test.step('Update quantity from one to two', async () => {
-
+            const before = await cartPage.subtotalText();
             await cartPage.updateQuantity(productName, 2);
-
-            await cartPage.verifyQuantity(productName, 2);
-
-            await cartPage.verifyLineTotal(productName, 2);
-            await cartPage.verifyCartGrandTotal();
-
-            await evidence('06-Cart-Quantity-Two');
-
-            // Reload to confirm the quantity was saved.
-            await page.reload();
-
-            await cartPage.verifyQuantity(productName, 2);
-
-            await cartPage.verifyLineTotal(productName, 2);
-            await cartPage.verifyCartGrandTotal();
-
-            await evidence('07-Cart-Update-Persisted');
+            await cartPage.waitForSubtotalChange(before);
         });
+        await checkCart(2, '06-Cart-Quantity-Two');
+
+        await page.reload();
+        await checkCart(2, '07-Cart-Update-Persisted');
 
         await test.step('Remove product from shopping cart', async () => {
 
@@ -138,7 +162,7 @@ test(
             await evidence('08-Empty-Shopping-Cart');
         });
 
-        console.log('E2E_007 completed successfully');
+        console.log('E2E_007 recorded errors:', testInfo.errors.length);
 
     }
 );
