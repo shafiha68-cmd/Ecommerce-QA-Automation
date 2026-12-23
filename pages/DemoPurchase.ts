@@ -97,11 +97,33 @@ export class DemoPurchase {
     async login() {
         const p = this.page;
         await this.open('account/login');
-        await p.locator('#input-email').fill(this.email);
-        await p.locator('#input-password').fill(this.password);
+        // WebKit readiness v1
+        await expect(p.locator('#page-preloader.active')).toBeHidden();
+        const form = p.locator('#form-login');
+        await expect(form).toBeVisible();
+        const action = new URL(await form.getAttribute('action') || '', p.url());
+        expect(action.origin).toBe(origin);
+        expect(action.searchParams.get('route')).toBe('account/login.login');
+        await form.locator('#input-email').fill(this.email);
+        await form.locator('#input-password').fill(this.password);
         this.guard();
-        await p.getByRole('button',{name:'Login',exact:true}).click();
-        await expect(p).toHaveURL(/route=account\/account/);
+        const [response] = await Promise.all([
+            p.waitForResponse(r => {
+                const url = new URL(r.url());
+                return r.request().method() === 'POST' && url.origin === origin
+                    && url.searchParams.get('route') === 'account/login.login';
+            }, {timeout: 30000}),
+            form.getByRole('button',{name:'Login',exact:true}).click()
+        ]);
+        const status = response.status();
+        expect(status, 'Login POST status').toBeLessThan(400);
+        const reply = await response.json().catch(() => null);
+        if (reply?.error) throw new Error('Login rejected by the site. Check the login form alert.');
+        await expect.poll(() => {
+            const url = new URL(p.url());
+            return [url.origin, url.searchParams.get('route')];
+        }, {timeout: 30000, message: 'Account page after login POST ' + status})
+            .toEqual([origin, 'account/account']);
         await expect(p).toHaveTitle(/My Account/i);
         const history = p.locator('a[href*="route=account/order"][href*="customer_token="]').first();
         if (await history.count()) this.orderLink = await history.getAttribute('href') || '';

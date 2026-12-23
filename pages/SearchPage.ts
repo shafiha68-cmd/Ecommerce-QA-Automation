@@ -8,6 +8,8 @@ export class SearchPage extends BasePage {
     }
 
     async searchProduct(productName: string) {
+        // WebKit readiness v1
+        await expect(this.page.locator('#page-preloader.active')).toBeHidden();
 
         await this.page.goto('/');
 
@@ -22,9 +24,12 @@ export class SearchPage extends BasePage {
             .first()
             .click();
 
-        await expect(this.page).toHaveURL(
-            url => url.searchParams.get("route") === "product/search"
-        );
+        // Poll the current URL, including the submitted term, even during slow navigation.
+        await expect.poll(() => {
+            const params = new URL(this.page.url()).searchParams;
+            return [params.get('route'), params.get('search')?.trim().toLowerCase()];
+        }, {timeout: 30000, message: 'Search route and submitted query'})
+            .toEqual(['product/search', productName.trim().toLowerCase()]);
     }
 
     async verifySearchResults(productName: string) {
